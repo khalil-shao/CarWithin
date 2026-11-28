@@ -36,8 +36,13 @@ final class EasyConnPxcConnection implements AutoCloseable {
     private static final int PORT_CONTROL = 10922;
     private static final int PORT_PROBE_DEFAULT = 10930;
 
-    // Observed on QJMotor Sai600 (HYTY75-1025) mDNS and standard CFMOTO/EasyConn dashboards.
+    // Observed on Zontes (com.tayo.msbox / ZontesIntelligence), QJMotor Sai600, CFMOTO and Carbit/EasyConn dashboards.
+    private static final String PKG_ZONTES_CN = "com.tayo.msbox";
+    private static final String PKG_ZONTES_GLOBAL = "tayo.com.ZontesIntelligence";
     private static final String PKG_EASYRIDE = "net.easyconn.carman.easyride";
+    private static final String PKG_CARBIT_RIDE_WWS = "net.easyconn.easyride.wws";
+    private static final String PKG_CARBIT_CARMAN = "net.easyconn.carman";
+    private static final String PKG_CARBIT_SDK = "com.carbit.easyconnect";
     private static final String PKG_QJ_OBSERVED = "com.cfmoto.cfmotoint0rnstionsl";
     private static final String PKG_CFMOTO_STD = "com.cfmoto.cfmotointernational";
 
@@ -107,6 +112,42 @@ final class EasyConnPxcConnection implements AutoCloseable {
                 .array();
     }
 
+    static List<String> buildProbePackages(String nsdPackage, String selfPackage) {
+        List<String> packages = new ArrayList<>();
+        if (nsdPackage != null && !nsdPackage.isBlank()) packages.add(nsdPackage.trim());
+        for (String fallbackPkg : new String[]{
+                PKG_ZONTES_CN,
+                PKG_ZONTES_GLOBAL,
+                PKG_EASYRIDE,
+                PKG_CARBIT_RIDE_WWS,
+                PKG_CARBIT_CARMAN,
+                PKG_CARBIT_SDK,
+                PKG_QJ_OBSERVED,
+                PKG_CFMOTO_STD,
+                selfPackage
+        }) {
+            if (fallbackPkg != null && !fallbackPkg.isBlank() && !packages.contains(fallbackPkg)) {
+                packages.add(fallbackPkg);
+            }
+        }
+        return packages;
+    }
+
+    private static final java.util.regex.Pattern PROBE_ACK_TRUE =
+            java.util.regex.Pattern.compile("\"(?:status|isResponse)\"\\s*:\\s*(?:true|\"true\")(?=[\\s,}])");
+
+    static boolean isProbeAccepted(int command, String jsonText) {
+        if (command != 0x70000011 || jsonText == null || jsonText.isBlank()) return false;
+        return PROBE_ACK_TRUE.matcher(jsonText).find();
+    }
+
+    static int supportFunctionForPackage(String pkg) {
+        if (PKG_ZONTES_CN.equals(pkg) || PKG_ZONTES_GLOBAL.equals(pkg)) {
+            return 128;
+        }
+        return 0;
+    }
+
     void start() throws Exception {
         loadIdentity();
         for (int port : new int[]{PORT_CONTROL, PORT_MEDIA, PORT_VIDEO}) {
@@ -115,12 +156,12 @@ final class EasyConnPxcConnection implements AutoCloseable {
             try {
                 server.bind(new InetSocketAddress(route.local(), port));
             } catch (BindException e) {
-                throw new IOException("亿连 TCP " + port + " 被占用，请退出官方亿连/MOTO-HUB 后重试", e);
+                throw new IOException("亿连 TCP " + port + " 被占用，请先在系统设置中强行停止「升仕智能」/「亿连骑行」/「MOTO-HUB」后重试", e);
             }
             threads.execute(() -> accept(server, port));
         }
         listener.log("亿连 PXC 已监听 " + route.local().getHostAddress() + ":10920/10921/10922");
-        listener.stats("赛600 Wi-Fi 已连接 · 正在探测 EasyConn");
+        listener.stats("仪表 Wi-Fi 已连接 · 正在探测 EasyConn");
 
         probe();
 
@@ -145,53 +186,54 @@ final class EasyConnPxcConnection implements AutoCloseable {
         NsdEndpoint nsd = discoverNsd(2200);
         Inet4Address targetIp = route.remote();
         List<Integer> ports = new ArrayList<>();
-        List<String> packages = new ArrayList<>();
 
         if (nsd != null) {
             if (nsd.address() != null) targetIp = nsd.address();
             if (nsd.port() > 0 && nsd.port() <= 65535) ports.add(nsd.port());
-            if (nsd.packageName() != null && !nsd.packageName().isBlank()) packages.add(nsd.packageName());
             listener.log("mDNS 发现 _EasyConn._tcp. → " + targetIp.getHostAddress() + ":" + nsd.port() + " (" + nsd.packageName() + ")");
         }
         if (!ports.contains(PORT_PROBE_DEFAULT)) ports.add(PORT_PROBE_DEFAULT);
-        for (String fallbackPkg : new String[]{PKG_EASYRIDE, PKG_QJ_OBSERVED, PKG_CFMOTO_STD, context.getPackageName()}) {
-            if (!packages.contains(fallbackPkg)) packages.add(fallbackPkg);
-        }
+        List<String> packages = buildProbePackages(nsd != null ? nsd.packageName() : null, context.getPackageName());
 
         IOException lastError = null;
         for (int attempt = 0; attempt < 2 && !closed; attempt++) {
             for (int port : ports) {
-                for (String pkg : packages) {
-                    if (closed) throw new IOException("会话已停止");
-                    try {
-                        if (sendProbeOnce(targetIp, port, pkg)) {
-                            acceptedPackage = pkg;
-                            listener.log("仪表接受投屏探测：" + targetIp.getHostAddress() + ":" + port + " (" + pkg + ")");
-                            return;
-                        }
-                    } catch (IOException e) {
-                        lastError = e;
-                    }
-                }
+                IOException portErr = probePortWithPackages(targetIp, port, packages, "仪表接受投屏探测");
+                if (portErr == null) return;
+                lastError = portErr;
             }
             if (attempt == 0) {
-                // Fallback sweep across EasyConn range 10915..10935 if 10930 failed
+                // Fallback sweep across EasyConn range 10915..10935 if primary ports failed
                 for (int p = 10915; p <= 10935 && !closed; p++) {
-                    if (p == PORT_PROBE_DEFAULT || p == PORT_VIDEO || p == PORT_MEDIA || p == PORT_CONTROL) continue;
-                    try {
-                        if (sendProbeOnce(targetIp, p, packages.get(0))) {
-                            acceptedPackage = packages.get(0);
-                            listener.log("端口扫描命中 EasyConn：" + targetIp.getHostAddress() + ":" + p);
-                            return;
-                        }
-                    } catch (IOException e) {
-                        lastError = e;
-                    }
+                    if (ports.contains(p) || p == PORT_VIDEO || p == PORT_MEDIA || p == PORT_CONTROL) continue;
+                    IOException portErr = probePortWithPackages(targetIp, p, packages, "端口扫描命中 EasyConn");
+                    if (portErr == null) return;
+                    lastError = portErr;
                 }
                 Thread.sleep(600);
             }
         }
         throw lastError != null ? lastError : new IOException("未收到仪表 EasyConn 探测应答（" + targetIp.getHostAddress() + ":10930）");
+    }
+
+    private IOException probePortWithPackages(Inet4Address targetIp, int port, List<String> packages, String successLabel) throws IOException {
+        IOException lastError = null;
+        for (String pkg : packages) {
+            if (closed) throw new IOException("会话已停止");
+            try {
+                if (sendProbeOnce(targetIp, port, pkg)) {
+                    acceptedPackage = pkg;
+                    listener.log(successLabel + "：" + targetIp.getHostAddress() + ":" + port + " (" + pkg + ")");
+                    return null;
+                }
+            } catch (ConnectException | NoRouteToHostException | SocketTimeoutException e) {
+                // Port refused or unreachable: skip remaining packages on this port.
+                return e;
+            } catch (IOException e) {
+                lastError = e;
+            }
+        }
+        return lastError != null ? lastError : new IOException("端口 " + port + " 拒绝了所有候选包名");
     }
 
     private boolean sendProbeOnce(Inet4Address targetIp, int port, String pkg) throws IOException {
@@ -204,10 +246,10 @@ final class EasyConnPxcConnection implements AutoCloseable {
             s.getOutputStream().flush();
             TailingProtocol.Message reply = TailingProtocol.read(s.getInputStream(), true);
             String text = new String(reply.payload(), StandardCharsets.UTF_8);
-            if (reply.command() == 0x70000011 && new JSONObject(text).optBoolean("status")) {
+            if (isProbeAccepted(reply.command(), text)) {
                 return true;
             }
-            listener.log("探测 " + port + " 收到拒绝：" + text);
+            listener.log("探测 " + port + " (" + pkg + ") 收到拒绝：" + text);
             return false;
         } catch (IOException e) {
             throw e;
@@ -516,7 +558,7 @@ final class EasyConnPxcConnection implements AutoCloseable {
                 .put("encryptedHUID", Base64.encodeToString(sig, Base64.NO_WRAP))
                 .put("bluetoothName", "")
                 .put("supportH264IFrame", true)
-                .put("supportFunction", 0)
+                .put("supportFunction", supportFunctionForPackage(acceptedPackage))
                 .put("appVersionFingerPrint", "carwithin")
                 .toString();
     }

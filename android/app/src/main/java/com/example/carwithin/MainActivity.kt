@@ -171,8 +171,12 @@ class MainActivity : ComponentActivity() {
                 }
             }
             .onFailure {
+                val masked = raw.trim()
+                    .replace(Regex("(?i)(pwd|password|pass)=([^&#]*)"), "$1=***")
+                    .replace(Regex("(?i)(;P:)([^;]*)"), "$1***")
+                    .take(200)
                 android.widget.Toast.makeText(this, "解析失败：${it.message}", android.widget.Toast.LENGTH_LONG).show()
-                svc.record("二维码解析失败：${it.message}")
+                svc.record("二维码解析失败：${it.message} | 原文：$masked")
             }
     }
 

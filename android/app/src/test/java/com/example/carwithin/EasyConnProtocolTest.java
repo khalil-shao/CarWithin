@@ -82,4 +82,29 @@ public class EasyConnProtocolTest {
         assertTrue(DeviceCatalog.easyConnCandidate("594200"));
         assertFalse(DeviceCatalog.easyConnCandidate("   "));
     }
+
+    @Test
+    public void zontesProbePackagesAndSupportFunction() {
+        java.util.List<String> pkgs = EasyConnPxcConnection.buildProbePackages(null, "com.xmz28.carwithin");
+        assertEquals("com.tayo.msbox", pkgs.get(0));
+        assertTrue(pkgs.contains("tayo.com.ZontesIntelligence"));
+        assertTrue(pkgs.contains("net.easyconn.carman.easyride"));
+        assertTrue(pkgs.contains("net.easyconn.easyride.wws"));
+
+        java.util.List<String> withNsd = EasyConnPxcConnection.buildProbePackages("net.easyconn.carman.easyride", "com.xmz28.carwithin");
+        assertEquals("net.easyconn.carman.easyride", withNsd.get(0));
+        assertEquals(1, withNsd.stream().filter("net.easyconn.carman.easyride"::equals).count());
+
+        assertEquals(128, EasyConnPxcConnection.supportFunctionForPackage("com.tayo.msbox"));
+        assertEquals(128, EasyConnPxcConnection.supportFunctionForPackage("tayo.com.ZontesIntelligence"));
+        assertEquals(0, EasyConnPxcConnection.supportFunctionForPackage("net.easyconn.carman.easyride"));
+    }
+
+    @Test
+    public void probeAcceptanceSupportsBothStatusAndIsResponse() {
+        assertTrue(EasyConnPxcConnection.isProbeAccepted(0x70000011, "{\"status\":true}"));
+        assertTrue(EasyConnPxcConnection.isProbeAccepted(0x70000011, "{\"isResponse\":true}"));
+        assertFalse(EasyConnPxcConnection.isProbeAccepted(0x70000011, "{\"status\":false}"));
+        assertFalse(EasyConnPxcConnection.isProbeAccepted(0x70000010, "{\"status\":true}"));
+    }
 }
