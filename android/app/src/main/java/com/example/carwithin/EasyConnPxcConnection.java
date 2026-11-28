@@ -349,6 +349,11 @@ final class EasyConnPxcConnection implements AutoCloseable {
                     case 0x10740:
                     case 0x10040:
                     case 0x10780:
+                        if (m.payload() != null && m.payload().length > 0) {
+                            listener.log("控制通道 0x" + Integer.toHexString(cmd) + " (" + m.payload().length + "B): " + formatPayloadPreview(m.payload()));
+                        }
+                        sendControl(s, cmd + 1, null);
+                        break;
                     case 0x70000000:
                         sendControl(s, cmd + 1, null);
                         break;
@@ -402,12 +407,16 @@ final class EasyConnPxcConnection implements AutoCloseable {
                     case 0x20031:
                     case 0x80000010:
                         break;
-                    default:
+                    default: {
+                        int len = m.payload() != null ? m.payload().length : 0;
                         if ((cmd & 1) == 0) {
                             sendControl(s, cmd + 1, null);
-                            listener.log("控制通道扩展命令 0x" + Integer.toHexString(cmd) + " 已默认应答");
+                            listener.log("控制通道扩展命令 0x" + Integer.toHexString(cmd) + " (" + len + "B) 已默认应答：" + formatPayloadPreview(m.payload()));
+                        } else {
+                            listener.log("控制通道事件 0x" + Integer.toHexString(cmd) + " (" + len + "B)：" + formatPayloadPreview(m.payload()));
                         }
                         break;
+                    }
                 }
             }
         } catch (Exception e) {
@@ -456,16 +465,43 @@ final class EasyConnPxcConnection implements AutoCloseable {
                         mediaStarted.countDown();
                         listener.log("仪表已请求开流（112 → 113）");
                         break;
-                    case 32:
+                    case 32: {
+                        int len = req.payload() != null ? req.payload().length : 0;
+                        listener.log("仪表输入事件 cmd=32 (" + len + "B)：" + formatPayloadPreview(req.payload()));
                         break;
-                    default:
+                    }
+                    default: {
+                        int len = req.payload() != null ? req.payload().length : 0;
+                        listener.log("媒体通道扩展命令 cmd=" + cmd + " (" + len + "B)：" + formatPayloadPreview(req.payload()));
                         synchronized (s) { out.write(TailingProtocol.auxiliary(32514, token, null)); out.flush(); }
                         break;
+                    }
                 }
             }
         } catch (Exception e) {
             fail(e);
         }
+    }
+
+    static String formatPayloadPreview(byte[] payload) {
+        if (payload == null || payload.length == 0) return "<empty>";
+        int show = Math.min(payload.length, 48);
+        StringBuilder hex = new StringBuilder(show * 3);
+        boolean printable = true;
+        for (int i = 0; i < show; i++) {
+            if (i > 0) hex.append(' ');
+            int b = payload[i] & 0xFF;
+            if (b < 0x20 && b != '\t' && b != '\r' && b != '\n') printable = false;
+            if (b > 0x7E) printable = false;
+            hex.append(String.format(Locale.US, "%02x", b));
+        }
+        if (payload.length > show) hex.append(" …");
+        if (printable) {
+            String text = new String(payload, 0, Math.min(payload.length, 120), StandardCharsets.UTF_8)
+                    .replace('\n', ' ').replace('\r', ' ').trim();
+            if (!text.isEmpty()) return text + " [" + hex + "]";
+        }
+        return "[" + hex + "]";
     }
 
     private void readVideoRequests(Socket s) {

@@ -107,4 +107,13 @@ public class EasyConnProtocolTest {
         assertFalse(EasyConnPxcConnection.isProbeAccepted(0x70000011, "{\"status\":false}"));
         assertFalse(EasyConnPxcConnection.isProbeAccepted(0x70000010, "{\"status\":true}"));
     }
+
+    @Test
+    public void payloadPreviewFormatsBinaryAndText() {
+        assertEquals("<empty>", EasyConnPxcConnection.formatPayloadPreview(null));
+        assertEquals("<empty>", EasyConnPxcConnection.formatPayloadPreview(new byte[0]));
+        assertEquals("[00 01 ff]", EasyConnPxcConnection.formatPayloadPreview(new byte[]{0x00, 0x01, (byte) 0xff}));
+        String jsonPreview = EasyConnPxcConnection.formatPayloadPreview("{\"key\":1}".getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        assertTrue(jsonPreview.startsWith("{\"key\":1} ["));
+    }
 }
