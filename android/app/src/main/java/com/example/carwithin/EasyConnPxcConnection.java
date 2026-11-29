@@ -292,7 +292,11 @@ final class EasyConnPxcConnection implements AutoCloseable {
                 @Override public void onStartDiscoveryFailed(String serviceType, int code) { future.complete(null); }
                 @Override public void onStopDiscoveryFailed(String serviceType, int code) {}
             };
-            nsd.discoverServices("_EasyConn._tcp.", NsdManager.PROTOCOL_DNS_SD, dl);
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && route.network() != null) {
+                nsd.discoverServices("_EasyConn._tcp.", NsdManager.PROTOCOL_DNS_SD, route.network(), threads, dl);
+            } else {
+                nsd.discoverServices("_EasyConn._tcp.", NsdManager.PROTOCOL_DNS_SD, dl);
+            }
             try {
                 return future.get(timeoutMs, TimeUnit.MILLISECONDS);
             } catch (Exception ignored) {
