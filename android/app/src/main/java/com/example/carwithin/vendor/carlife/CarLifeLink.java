@@ -19,7 +19,6 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.UUID;
 import java.util.concurrent.atomic.AtomicLong;
 
 import javax.crypto.Cipher;
@@ -143,6 +142,8 @@ public final class CarLifeLink {
     private volatile boolean versionMatched;
     private volatile boolean mdInfoSeen;
     private volatile boolean challengeIssued;
+    private volatile boolean statisticsSent;
+    private volatile boolean huInfoSent;
     private volatile boolean phoneVerified;
     private volatile boolean eligible = true;
     private volatile boolean encryptionAsked;
@@ -164,6 +165,7 @@ public final class CarLifeLink {
 
     private final java.util.ArrayDeque<int[]> touchQueue = new java.util.ArrayDeque<>();
     private volatile boolean touchThreadStarted;
+    private volatile Thread videoHeartbeatThread;
     private volatile String lastStep = "刚连上";
     private int cmdLogCount;
     private final AtomicLong videoBytes = new AtomicLong();
@@ -439,6 +441,11 @@ public final class CarLifeLink {
                 int v = Proto.Reader.intField(body, 1, 0);
                 versionMatched = (v == 1);
                 state("版本协商：" + (versionMatched ? "匹配" : "不匹配(" + v + ")"));
+                if (versionMatched && !statisticsSent) {
+                    statisticsSent = true;
+                    sendCmd(MSG_RECEIVER_ID, statisticsPayload());
+                    d("已发送 HU 统计信息");
+                }
                 maybeChallenge();
                 break;
             }
@@ -452,6 +459,11 @@ public final class CarLifeLink {
                 mdModel = nullToEmpty(Proto.Reader.strField(body, 14));
                 mdSdk = nullToEmpty(Proto.Reader.strField(body, 20));
                 d("手机信息 brand=" + mdBrand + " model=" + mdModel + " sdk=" + mdSdk);
+                if (!huInfoSent) {
+                    huInfoSent = true;
+                    sendCmd(MSG_RECEIVER_INFO, receiverInfo());
+                    d("已发送 HU 信息");
+                }
                 maybeChallenge();
                 break;
             }
@@ -473,9 +485,6 @@ public final class CarLifeLink {
                     close("手机身份证明校验失败");
                     return;
                 }
-                sendCmd(MSG_RECEIVER_INFO, receiverInfo());
-                sendCmd(MSG_RECEIVER_ID, new Proto.Writer()
-                        .str(1, UUID.randomUUID().toString()).toByteArray());
                 askContentEncryption();
                 break;
             }
@@ -557,6 +566,7 @@ public final class CarLifeLink {
                 if (!videoStarted && mdEncryptReady) {
                     videoStarted = true;
                     sendCmd(MSG_VIDEO_START, new byte[0]);
+                    startVideoHeartbeat();
                     state("已请求开始推流");
                 }
                 break;
@@ -601,12 +611,25 @@ public final class CarLifeLink {
     }
 
     private byte[] receiverInfo() {
+        // 与 mcarplay / CarWith 4.0 实测一致：{1:Android, 4:mcarplay, 14:Xiaomi, 20:CarWith}
         return new Proto.Writer()
                 .str(1, "Android")
-                .str(2, android.os.Build.MANUFACTURER)
-                .str(3, android.os.Build.MODEL)
-                .str(4, String.valueOf(android.os.Build.VERSION.SDK_INT))
-                .str(5, "CarLocal")
+                .str(4, "mcarplay")
+                .str(14, "Xiaomi")
+                .str(20, "CarWith")
+                .toByteArray();
+    }
+
+    /** 与 mcarplay 一致的 HU 统计包（0x18027 / 98343）。 */
+    private byte[] statisticsPayload() {
+        return new Proto.Writer()
+                .str(1, "mcarplay-local")
+                .str(2, "0.1.0")
+                .int32(3, 1)
+                .str(4, "29999999")
+                .int32(5, 1)
+                .int32(6, 0)
+                .int32(7, 0)
                 .toByteArray();
     }
 
@@ -752,6 +775,39 @@ public final class CarLifeLink {
         return new Frame(ch, messageId, timestamp, reserved, body);
     }
 
+    /**
+     * CarLife 视频通道心跳（0x20002，每秒一次）。
+     * 缺它时小米 CarWith 的 CastFrameRateLimiter 更容易把出帧压到 20 FPS。
+     */
+    private void startVideoHeartbeat() {
+        if (videoHeartbeatThread != null) {
+            return;
+        }
+        Thread t = new Thread(() -> {
+            while (running && !closed) {
+                try {
+                    Thread.sleep(1000L);
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                    return;
+                }
+                if (!running || closed) {
+                    return;
+                }
+                try {
+                    byte[] body = encryptionOn ? aesOrThrow(Cipher.ENCRYPT_MODE, new byte[0]) : new byte[0];
+                    writeFrame(Channel.VIDEO, 0x20002, body);
+                } catch (Exception e) {
+                    d("视频心跳失败：" + e);
+                    return;
+                }
+            }
+        }, "carlife-video-heartbeat");
+        t.setDaemon(true);
+        videoHeartbeatThread = t;
+        t.start();
+    }
+
     private void writeFrame(Channel ch, int messageId, byte[] body) throws IOException {
         Socket s = sockets.get(ch);
         if (s == null || !s.isConnected()) {
@@ -842,6 +898,11 @@ public final class CarLifeLink {
         }
         closed = true;
         running = false;
+        Thread hb = videoHeartbeatThread;
+        videoHeartbeatThread = null;
+        if (hb != null) {
+            hb.interrupt();
+        }
         closeSockets();
         d("会话结束：" + reason);
         callback.onClosed(reason);

@@ -582,7 +582,7 @@ class MainActivity : ComponentActivity() {
                 }
                 Text(state.source, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 if (!state.carLifeRunning) {
-                    Text("小米手机：先连蓝牙耳机/手表，点击下方启动后进入 CarWith → 百度 CarLife 无线连接 → 开始连接。",
+                    Text("小米手机：先连蓝牙耳机/手表（若蓝牙无声请在 CarWith 开发者设置关闭「互联通道」），点击下方启动后进入 CarWith → 百度 CarLife 无线连接 → 开始连接。",
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 Button(
@@ -868,15 +868,30 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun openCarLink(activity: Activity, service: ProjectionService) {
-        // 1. Xiaomi CarWith open settings / connection entry
+        // 1. Xiaomi CarWith open settings / direct / launcher / HyperOS 4 settings fallback
+        val miPkg = "com.miui.carlink"
         val miAction = Intent("miui.intent.action.UCAR_CONNECT_SETTINGS")
         if (runCatching { activity.startActivity(miAction) }.isSuccess) {
             service.record("已打开小米 CarWith，请进入百度 CarLife 无线连接并点击开始连接")
             return
         }
-        val miLauncher = packageManager.getLaunchIntentForPackage("com.miui.carlink")
+        val miDirect = ComponentName(miPkg, "com.miui.carlink.castfwk.usb.CarlifeAdbActivity")
+        val directInfo = runCatching { packageManager.getActivityInfo(miDirect, 0) }.getOrNull()
+        if (directInfo != null && directInfo.exported && directInfo.enabled &&
+            runCatching { activity.startActivity(Intent().setComponent(miDirect)) }.isSuccess) {
+            service.record("已打开小米 CarWith CarLife 入口")
+            return
+        }
+        val miLauncher = packageManager.getLaunchIntentForPackage(miPkg)
         if (miLauncher != null && runCatching { activity.startActivity(miLauncher) }.isSuccess) {
             service.record("已打开小米 CarWith，请进入百度 CarLife 无线连接并点击开始连接")
+            return
+        }
+        val miSettings = Intent().setComponent(
+            ComponentName(miPkg, "com.carwith.launcher.settings.phone.UCarScreenSettingsActivity"),
+        )
+        if (runCatching { activity.startActivity(miSettings) }.isSuccess) {
+            service.record("已打开小米 CarWith 设置页，请手动进入百度 CarLife 无线连接")
             return
         }
         // 2. Fallback: OPPO Car+
