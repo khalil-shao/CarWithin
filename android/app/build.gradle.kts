@@ -19,6 +19,18 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
+    signingConfigs {
+        getByName("debug") {
+            val customDebugKeystore = System.getenv("ANDROID_DEBUG_KEYSTORE_PATH")
+            if (!customDebugKeystore.isNullOrBlank()) {
+                storeFile = file(customDebugKeystore)
+                storePassword = "android"
+                keyAlias = "androiddebugkey"
+                keyPassword = "android"
+            }
+        }
+    }
+
     buildTypes {
         release {
             optimization {
