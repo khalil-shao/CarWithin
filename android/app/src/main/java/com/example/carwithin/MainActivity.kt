@@ -871,6 +871,7 @@ class MainActivity : ComponentActivity() {
         // 1. Xiaomi CarWith open settings / direct / launcher / HyperOS 4 settings fallback
         val miPkg = "com.miui.carlink"
         val miAction = Intent("miui.intent.action.UCAR_CONNECT_SETTINGS")
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         if (runCatching { activity.startActivity(miAction) }.isSuccess) {
             service.record("已打开小米 CarWith，请进入百度 CarLife 无线连接并点击开始连接")
             return
@@ -878,18 +879,22 @@ class MainActivity : ComponentActivity() {
         val miDirect = ComponentName(miPkg, "com.miui.carlink.castfwk.usb.CarlifeAdbActivity")
         val directInfo = runCatching { packageManager.getActivityInfo(miDirect, 0) }.getOrNull()
         if (directInfo != null && directInfo.exported && directInfo.enabled &&
-            runCatching { activity.startActivity(Intent().setComponent(miDirect)) }.isSuccess) {
+            runCatching {
+                activity.startActivity(Intent().setComponent(miDirect).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            }.isSuccess) {
             service.record("已打开小米 CarWith CarLife 入口")
             return
         }
         val miLauncher = packageManager.getLaunchIntentForPackage(miPkg)
-        if (miLauncher != null && runCatching { activity.startActivity(miLauncher) }.isSuccess) {
+        if (miLauncher != null && runCatching {
+            activity.startActivity(miLauncher.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        }.isSuccess) {
             service.record("已打开小米 CarWith，请进入百度 CarLife 无线连接并点击开始连接")
             return
         }
         val miSettings = Intent().setComponent(
             ComponentName(miPkg, "com.carwith.launcher.settings.phone.UCarScreenSettingsActivity"),
-        )
+        ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         if (runCatching { activity.startActivity(miSettings) }.isSuccess) {
             service.record("已打开小米 CarWith 设置页，请手动进入百度 CarLife 无线连接")
             return

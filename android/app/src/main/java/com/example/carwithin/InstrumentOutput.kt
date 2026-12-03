@@ -8,6 +8,9 @@ import android.graphics.Paint
 import android.graphics.RectF
 
 internal enum class CarLifeCanvasPreset(val title: String, val width: Int, val height: Int) {
+    ZONTES_175X_1200("1200×552（升仕175X 高清等比）", 1200, 552),
+    ZONTES_175X_1600("1600×736（升仕175X 2×超清）", 1600, 736),
+    ZONTES_175X_800("800×368（升仕175X 1:1大字）", 800, 368),
     ULTRAWIDE_1200("1200×544（赛600超宽满屏）", 1200, 544),
     ULTRAWIDE_1600("1600×724（高清超宽满屏）", 1600, 724),
     ULTRAWIDE_1060("1060×480（标准超宽）", 1060, 480),
@@ -21,11 +24,11 @@ internal enum class InstrumentModel(val title: String, val profile: StreamProfil
     TAILING("台铃 4.3 寸", StreamProfile.tailing43()),
     ZEEHO("极核 6.2 寸", StreamProfile.zeeho62()),
     NINEBOT_JPEG("九号 4.3 寸（实验）", StreamProfile.jpeg43()),
-    EASYCONN_PXC("亿连 PXC（钱江/春风等）", StreamProfile.easyConnDefault());
+    EASYCONN_PXC("亿连 PXC（升仕/钱江/春风等）", StreamProfile.easyConnDefault());
 
     val isEasyConn: Boolean get() = this == EASYCONN_PXC
-    val requestWidth: Int get() = if (isEasyConn) CarLifeCanvasPreset.ULTRAWIDE_1200.width else InstrumentOutput.WIDTH
-    val requestHeight: Int get() = if (isEasyConn) CarLifeCanvasPreset.ULTRAWIDE_1200.height else InstrumentOutput.HEIGHT
+    val requestWidth: Int get() = if (isEasyConn) CarLifeCanvasPreset.ZONTES_175X_1200.width else InstrumentOutput.WIDTH
+    val requestHeight: Int get() = if (isEasyConn) CarLifeCanvasPreset.ZONTES_175X_1200.height else InstrumentOutput.HEIGHT
 
     fun matches(name: String?) = when (this) {
         EASYCONN_PXC -> DeviceCatalog.easyConnCandidate(name)

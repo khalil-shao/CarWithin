@@ -36,7 +36,7 @@ internal data class ProjectionState(
     val fps: Int = 20,
     val model: InstrumentModel = InstrumentModel.NINEBOT_FIVE,
     val scale: StreamProfile.Scale = StreamProfile.Scale.FIT,
-    val canvasPreset: CarLifeCanvasPreset = CarLifeCanvasPreset.ULTRAWIDE_1200,
+    val canvasPreset: CarLifeCanvasPreset = CarLifeCanvasPreset.ZONTES_175X_1200,
     val qrSsid: String = "",
     val qrPassword: String = "",
     val qrMac: String = "",
@@ -71,7 +71,7 @@ class ProjectionService : Service() {
 
         val savedModel = InstrumentModel.entries.find { it.name == settings.getString("model", null) }
         val savedScale = StreamProfile.Scale.values().find { it.name == settings.getString("scale", null) } ?: StreamProfile.Scale.FIT
-        val savedCanvas = CarLifeCanvasPreset.entries.find { it.name == settings.getString("canvas_preset", null) } ?: CarLifeCanvasPreset.ULTRAWIDE_1200
+        val savedCanvas = CarLifeCanvasPreset.entries.find { it.name == settings.getString("canvas_preset", null) } ?: CarLifeCanvasPreset.ZONTES_175X_1200
         val savedQrSsid = settings.getString("qr_ssid", "").orEmpty()
         val savedQrPwd = settings.getString("qr_password", "").orEmpty()
         val savedQrMac = settings.getString("qr_mac", "").orEmpty()
